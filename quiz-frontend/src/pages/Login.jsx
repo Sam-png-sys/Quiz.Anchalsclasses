@@ -11,7 +11,8 @@ export default function Login() {
     const token = localStorage.getItem("token");
 
     if (token) {
-      window.location.href = "/dashboard";
+      try { window.location.href = jwtDecode(token).role === "student" ? "/recorded-lectures" : "/dashboard"; }
+      catch { localStorage.removeItem("token"); }
     }
   }, []);
 
@@ -74,8 +75,8 @@ export default function Login() {
       }
 
       const tokenPayload = jwtDecode(data.access_token);
-      if (tokenPayload.role !== "admin") {
-        alert("Access Denied: Admins only.");
+      if (!["admin", "student"].includes(tokenPayload.role)) {
+        alert("This account cannot access the platform.");
         setLoading(false);
         setStep("form");
         return;
@@ -84,7 +85,7 @@ export default function Login() {
       // Always save token
       localStorage.setItem("token", data.access_token);
 
-      window.location.href = "/dashboard";
+      window.location.href = tokenPayload.role === "student" ? "/recorded-lectures" : "/dashboard";
 
     } catch (err) {
       console.error(err);

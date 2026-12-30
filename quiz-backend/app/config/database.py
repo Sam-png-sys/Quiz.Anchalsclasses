@@ -36,3 +36,7 @@ activity_collection = db["activities"]
 otp_collection = db["otp_store"]
 temp_user_collection = db["temp_users"]
 login_session_collection = db["login_sessions"]
+lecture_collection = db["lectures"]
+lecture_progress_collection = db["lecture_progress"]
+lecture_collection.create_index([("is_published", 1), ("subject_id", 1), ("chapter_id", 1)])
+lecture_progress_collection.create_index([("student_id", 1), ("lecture_id", 1)], unique=True)

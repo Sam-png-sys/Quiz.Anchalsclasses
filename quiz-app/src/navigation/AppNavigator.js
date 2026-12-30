@@ -18,6 +18,7 @@ import DashboardScreen from "../screens/DashboardScreen";
 import AnalyticsScreen from "../screens/AnalyticsScreen";
 import RankScreen from "../screens/RankScreen";
 import TaskScreen from "../screens/TaskScreen";
+import RecordedLecturesScreen from "../screens/RecordedLecturesScreen";
 import { AuthContext } from "../context/AuthContext";
 import { useAppSettings } from "../context/AppSettingsContext";
 
@@ -42,6 +43,8 @@ function TabNavigator() {
             iconName = focused ? "bookmark" : "bookmark-outline";
           } else if (route.name === "StudyNotes") {
             iconName = focused ? "document-text" : "document-text-outline";
+          } else if (route.name === "RecordedLectures") {
+            iconName = focused ? "play-circle" : "play-circle-outline";
           } else if (route.name === "Analytics") {
             iconName = focused ? "analytics" : "analytics-outline";
           } else if (route.name === "SettingsTab") {
@@ -69,6 +72,7 @@ function TabNavigator() {
       <Tab.Screen name="Quizzes" component={HomeScreen} />
       <Tab.Screen name="Tasks" component={TaskScreen} options={{ title: "Tasks" }} />
       <Tab.Screen name="StudyNotes" component={StudyMaterialsScreen} options={{ title: "Study Notes" }} />
+      <Tab.Screen name="RecordedLectures" component={RecordedLecturesScreen} options={{ title: "Lectures" }} />
       <Tab.Screen name="Analytics" component={AnalyticsScreen} />
       <Tab.Screen name="SettingsTab" component={SettingsScreen} options={{ title: "Settings" }} />
     </Tab.Navigator>

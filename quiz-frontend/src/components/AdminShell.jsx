@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, PlusCircle, Users, BarChart3,
-  PanelLeftClose, PanelLeftOpen, BookOpen, Zap, GraduationCapIcon, Trophy, FileText
+  PanelLeftClose, PanelLeftOpen, BookOpen, Zap, GraduationCapIcon, Trophy, FileText, Film
 } from "lucide-react";
 import Navbar from "../pages/Navbar";
 
@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { icon: Users, label: "Students", path: "/students" },
   { icon: GraduationCapIcon, label: "Courses", path: "/courses" },
   { icon: FileText, label: "Study Materials", path: "/study-materials" },
+  { icon: Film, label: "Lecture Management", path: "/lecture-management" },
   { icon: BarChart3, label: "Analytics", path: "/analytics" },
   { icon: Trophy, label: "Results", path: "/results" },
 ];

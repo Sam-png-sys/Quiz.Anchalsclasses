@@ -14,6 +14,8 @@ import ForgotPassword from "./pages/ForgotPassword";
 import EditQuiz from "./pages/EditPage";
 import StudyMaterials from "./pages/StudyMaterials";
 import ProtectedRoute from "./components/ProtectedRoute";
+import LectureManagement from "./pages/LectureManagement";
+import RecordedLectures from "./pages/RecordedLectures";
 
 export default function App() {
   return (
@@ -37,6 +39,8 @@ export default function App() {
         <Route path="/results" element={<ProtectedRoute><Results /></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
         <Route path="/study-materials" element={<ProtectedRoute><StudyMaterials /></ProtectedRoute>} />
+        <Route path="/lecture-management" element={<ProtectedRoute><LectureManagement /></ProtectedRoute>} />
+        <Route path="/recorded-lectures" element={<ProtectedRoute><RecordedLectures /></ProtectedRoute>} />
         <Route path="/edit-quiz/:id" element={<ProtectedRoute><EditQuiz /></ProtectedRoute>} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
 
