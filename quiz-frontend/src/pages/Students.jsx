@@ -500,7 +500,7 @@ export default function Students() {
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       <BookOpen size={16} className="text-cyan-400" />
-                      <span className="text-xs font-bold uppercase tracking-widest text-white/70">Allowed Courses</span>
+                      <span className="text-xs font-bold uppercase tracking-widest text-white/70">Course Access</span>
                     </div>
                     <span className="text-[10px] bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 font-semibold px-2 py-0.5 rounded-full">
                       {allowedCourses.length} selected
@@ -552,6 +552,7 @@ export default function Students() {
                       })
                     )}
                   </div>
+                  <p className="mt-3 text-[11px] leading-relaxed text-white/35">Course access controls quizzes. Choose lecture access per lecture in Lecture Management.</p>
                 </div>
 
                 {/* Quizzes Panel */}
@@ -633,7 +634,7 @@ export default function Students() {
               {/* Modal Footer */}
               <div className="px-6 py-4 border-t border-white/[0.08] flex items-center justify-between bg-white/[0.01]">
                 <p className="text-[10px] text-white/30 max-w-[50%]">
-                  Restricting a student will hide all other courses/quizzes from their app home feed. Leaving selections empty grants access to all public quizzes.
+                Course access controls quizzes. Lecture access is assigned to selected students from Lecture Management.
                 </p>
                 <div className="flex gap-3">
                   <button
