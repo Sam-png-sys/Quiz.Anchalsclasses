@@ -30,6 +30,8 @@ class LectureInput(BaseModel):
     chapter_name: str = Field(default="")
     thumbnail_url: str | None = None
     video_id: str = Field(min_length=1)
+    video_provider: Literal["cloudflare_stream", "vimeo"] = "cloudflare_stream"
+    vimeo_hash: str = ""
     duration: int | None = Field(default=None, ge=0)
     is_published: bool = False
 
@@ -137,6 +139,14 @@ def verify_stream_video(video_id: str):
     return video
 
 
+def normalize_vimeo_id(value: str):
+    value = value.strip()
+    match = __import__("re").search(r"(?:vimeo\.com/(?:video/)?|player\.vimeo\.com/video/)?(\d+)(?:/([A-Za-z0-9]+))?(?:\?h=([A-Za-z0-9]+))?", value)
+    if not match:
+        raise HTTPException(400, "Enter a valid Vimeo video ID or Vimeo URL")
+    return match.group(1), match.group(3) or match.group(2)
+
+
 def validate_catalog_selection(data: LectureInput):
     if data.access_mode == "selected_students" and not data.allowed_student_ids:
         raise HTTPException(400, "Choose at least one student or allow all students")
@@ -189,8 +199,15 @@ def get_lecture(lecture_id: str, user=Depends(get_current_user)):
     customer = os.getenv("CLOUDFLARE_STREAM_CUSTOMER_CODE")
     if not customer:
         raise HTTPException(503, "Cloudflare Stream playback is not configured")
-    video_info = verify_stream_video(doc["video_id"])
     result = serialize(doc)
+    if doc.get("video_provider") == "vimeo":
+        video_id, privacy_hash = normalize_vimeo_id(doc["video_id"])
+        privacy_hash = privacy_hash or doc.get("vimeo_hash") or ""
+        result["embed_url"] = f"https://player.vimeo.com/video/{video_id}" + (f"?h={privacy_hash}" if privacy_hash else "")
+        result["playback_url"] = result["embed_url"]
+        result["processing_status"] = "ready"
+        return result
+    video_info = verify_stream_video(doc["video_id"])
     result["processing_status"] = "ready" if video_info.get("readyToStream") else (video_info.get("status", {}).get("state") or "processing")
     if not video_info.get("readyToStream"):
         result["playback_url"] = None
@@ -267,9 +284,16 @@ def create_upload_url(data: dict, user=Depends(admin_only)):
 @router.post("/admin/lectures")
 def create_lecture(data: LectureInput, user=Depends(admin_only)):
     validate_catalog_selection(data)
-    video = verify_stream_video(data.video_id)
+    video_id = data.video_id
+    duration = data.duration
+    if data.video_provider == "vimeo":
+        video_id, privacy_hash = normalize_vimeo_id(data.video_id)
+        privacy_hash = privacy_hash or data.vimeo_hash
+    else:
+        video = verify_stream_video(data.video_id)
+        duration = duration or (round(video.get("duration")) if video.get("duration") else None)
     now = datetime.utcnow()
-    doc = {**data.model_dump(), "duration": data.duration or (round(video.get("duration")) if video.get("duration") else None), "video_provider": "cloudflare_stream", "created_at": now, "updated_at": now, "created_by": user.get("user_id")}
+    doc = {**data.model_dump(), "video_id": video_id, "vimeo_hash": privacy_hash if data.video_provider == "vimeo" else "", "duration": duration, "created_at": now, "updated_at": now, "created_by": user.get("user_id")}
     result = lecture_collection.insert_one(doc)
     return {"lecture_id": str(result.inserted_id)}
 
@@ -281,10 +305,16 @@ def update_lecture(lecture_id: str, data: LectureInput, user=Depends(admin_only)
     if not current:
         raise HTTPException(404, "Lecture not found")
     validate_catalog_selection(data)
-    video = verify_stream_video(data.video_id)
-    duration = data.duration or (round(video.get("duration")) if video.get("duration") else None)
-    lecture_collection.update_one({"_id": doc_id}, {"$set": {**data.model_dump(), "duration": duration, "updated_at": datetime.utcnow()}})
-    if current.get("video_id") != data.video_id:
+    video_id = data.video_id
+    duration = data.duration
+    if data.video_provider == "vimeo":
+        video_id, privacy_hash = normalize_vimeo_id(data.video_id)
+        privacy_hash = privacy_hash or data.vimeo_hash
+    else:
+        video = verify_stream_video(data.video_id)
+        duration = duration or (round(video.get("duration")) if video.get("duration") else None)
+    lecture_collection.update_one({"_id": doc_id}, {"$set": {**data.model_dump(), "video_id": video_id, "vimeo_hash": privacy_hash if data.video_provider == "vimeo" else "", "duration": duration, "updated_at": datetime.utcnow()}})
+    if current.get("video_provider") == "cloudflare_stream" and (current.get("video_id") != video_id or data.video_provider != "cloudflare_stream"):
         try:
             stream_request(f"/{current['video_id']}", "DELETE")
         except HTTPException:
@@ -307,7 +337,7 @@ def delete_lecture(lecture_id: str, user=Depends(admin_only)):
     lecture = lecture_collection.find_one({"_id": doc_id})
     if not lecture:
         raise HTTPException(404, "Lecture not found")
-    if lecture.get("video_provider") == "cloudflare_stream":
+    if lecture.get("video_provider", "cloudflare_stream") == "cloudflare_stream":
         stream_request(f"/{lecture['video_id']}", "DELETE")
     lecture_collection.delete_one({"_id": doc_id})
     lecture_progress_collection.delete_many({"lecture_id": str(doc_id)})

@@ -393,7 +393,7 @@ const TaskScreen = ({ navigation }) => {
               </View>
               <Text style={[styles.emptyTitle, { color: themeColors.text }]}>No Tasks Saved Yet</Text>
               <Text style={[styles.emptySub, { color: themeColors.textSubtle }]}>
-                Tap "+ Add to Task" on any question in your quiz results to save it here for targeted revision!
+                Tap &quot;+ Add to Task&quot; on any question in your quiz results to save it here for targeted revision!
               </Text>
               <TouchableOpacity
                 style={[styles.exploreBtn, { borderColor: accentOption.colors[0] }]}
