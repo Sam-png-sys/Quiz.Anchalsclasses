@@ -1,9 +1,5 @@
-"""Recorded lecture APIs and Cloudflare Stream integration."""
-import json
-import os
-import time
-import urllib.error
-import urllib.request
+"""Recorded lecture APIs and Vimeo playback integration."""
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -30,7 +26,6 @@ class LectureInput(BaseModel):
     chapter_name: str = Field(default="")
     thumbnail_url: str | None = None
     video_id: str = Field(min_length=1)
-    video_provider: Literal["cloudflare_stream", "vimeo"] = "cloudflare_stream"
     vimeo_hash: str = ""
     duration: int | None = Field(default=None, ge=0)
     is_published: bool = False
@@ -53,58 +48,6 @@ def serialize(doc):
         if doc.get(key):
             doc[key] = doc[key].isoformat()
     return doc
-
-
-def stream_request(path, method="GET", body=None):
-    account = os.getenv("CLOUDFLARE_STREAM_ACCOUNT_ID")
-    token = os.getenv("CLOUDFLARE_STREAM_API_TOKEN")
-    if not account or not token:
-        raise HTTPException(503, "Cloudflare Stream is not configured")
-    req = urllib.request.Request(
-        f"https://api.cloudflare.com/client/v4/accounts/{account}/stream{path}",
-        data=json.dumps(body).encode() if body is not None else None,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        method=method,
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as response:
-            result = json.loads(response.read())
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode(errors="replace")
-        raise HTTPException(502, f"Video provider error: {detail[:500]}")
-    except urllib.error.URLError as error:
-        raise HTTPException(502, f"Video provider unavailable: {error.reason}")
-    if not result.get("success"):
-        raise HTTPException(502, "Video provider rejected the request")
-    return result["result"]
-
-
-def create_tus_upload_url(file_size: int, filename: str):
-    account = os.getenv("CLOUDFLARE_STREAM_ACCOUNT_ID")
-    token = os.getenv("CLOUDFLARE_STREAM_API_TOKEN")
-    if not account or not token:
-        raise HTTPException(503, "Cloudflare Stream is not configured")
-    import base64
-    name = base64.b64encode(filename.encode()).decode()
-    duration = base64.b64encode(b"21600").decode()
-    private = base64.b64encode(b"true").decode()
-    req = urllib.request.Request(
-        f"https://api.cloudflare.com/client/v4/accounts/{account}/stream?direct_user=true",
-        headers={"Authorization": f"Bearer {token}", "Tus-Resumable": "1.0.0", "Upload-Length": str(file_size), "Upload-Metadata": f"name {name},maxdurationseconds {duration},requiresignedurls {private}"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as response:
-            url = response.headers.get("Location")
-            video_id = response.headers.get("stream-media-id")
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode(errors="replace")
-        raise HTTPException(502, f"Video provider error: {detail[:500]}")
-    except urllib.error.URLError as error:
-        raise HTTPException(502, f"Video provider unavailable: {error.reason}")
-    if not url or not video_id:
-        raise HTTPException(502, "Video provider did not return a resumable upload URL")
-    return url, video_id
 
 
 def student_lecture_filter(user=None):
@@ -132,16 +75,9 @@ def student_lecture_filter(user=None):
     ]}]}
 
 
-def verify_stream_video(video_id: str):
-    video = stream_request(f"/{video_id}")
-    if video.get("uid") != video_id:
-        raise HTTPException(400, "Video ID was not found in the configured Stream account")
-    return video
-
-
 def normalize_vimeo_id(value: str):
     value = value.strip()
-    match = __import__("re").search(r"(?:vimeo\.com/(?:video/)?|player\.vimeo\.com/video/)?(\d+)(?:/([A-Za-z0-9]+))?(?:\?h=([A-Za-z0-9]+))?", value)
+    match = re.search(r"(?:vimeo\.com/(?:video/)?|player\.vimeo\.com/video/)?(\d+)(?:/([A-Za-z0-9]+))?(?:\?h=([A-Za-z0-9]+))?", value)
     if not match:
         raise HTTPException(400, "Enter a valid Vimeo video ID or Vimeo URL")
     return match.group(1), match.group(3) or match.group(2)
@@ -196,29 +132,13 @@ def get_lecture(lecture_id: str, user=Depends(get_current_user)):
     doc = lecture_collection.find_one({"_id": valid_id(lecture_id), **student_lecture_filter(user)})
     if not doc:
         raise HTTPException(404, "Lecture not found")
-    customer = os.getenv("CLOUDFLARE_STREAM_CUSTOMER_CODE")
-    if not customer:
-        raise HTTPException(503, "Cloudflare Stream playback is not configured")
+    video_id, privacy_hash = normalize_vimeo_id(doc["video_id"])
+    privacy_hash = privacy_hash or doc.get("vimeo_hash") or ""
     result = serialize(doc)
-    if doc.get("video_provider") == "vimeo":
-        video_id, privacy_hash = normalize_vimeo_id(doc["video_id"])
-        privacy_hash = privacy_hash or doc.get("vimeo_hash") or ""
-        result["embed_url"] = f"https://player.vimeo.com/video/{video_id}" + (f"?h={privacy_hash}" if privacy_hash else "")
-        result["playback_url"] = result["embed_url"]
-        result["processing_status"] = "ready"
-        return result
-    video_info = verify_stream_video(doc["video_id"])
-    result["processing_status"] = "ready" if video_info.get("readyToStream") else (video_info.get("status", {}).get("state") or "processing")
-    if not video_info.get("readyToStream"):
-        result["playback_url"] = None
-        result["embed_url"] = None
-        return result
-    signed = stream_request(f"/{doc['video_id']}/token", "POST", {"exp": int(time.time()) + 3600})
-    token = signed.get("token") if isinstance(signed, dict) else signed
-    if not token:
-        raise HTTPException(502, "Video provider did not return a playback token")
-    result["playback_url"] = f"https://customer-{customer}.cloudflarestream.com/{token}/manifest/video.m3u8"
-    result["embed_url"] = f"https://customer-{customer}.cloudflarestream.com/{token}/iframe"
+    result["video_provider"] = "vimeo"
+    result["embed_url"] = f"https://player.vimeo.com/video/{video_id}" + (f"?h={privacy_hash}" if privacy_hash else "")
+    result["playback_url"] = result["embed_url"]
+    result["processing_status"] = "ready"
     return result
 
 
@@ -263,37 +183,13 @@ def lecture_catalog(user=Depends(admin_only)):
     return catalog
 
 
-@router.post("/admin/lectures/upload")
-def create_upload_url(data: dict, user=Depends(admin_only)):
-    try:
-        size = int(data.get("file_size", 0))
-    except (TypeError, ValueError):
-        raise HTTPException(400, "Invalid file size")
-    if size <= 0 or size > 30 * 1024 * 1024 * 1024:
-        raise HTTPException(400, "Video size must be between 1 byte and 30 GB")
-    if data.get("content_type") not in ("video/mp4", "video/quicktime", "video/webm", "video/x-matroska"):
-        raise HTTPException(400, "Unsupported video type")
-    filename = str(data.get("filename", "lecture"))[:180]
-    if size > 200 * 1024 * 1024:
-        upload_url, video_id = create_tus_upload_url(size, filename)
-        return {"upload_url": upload_url, "video_id": video_id, "upload_protocol": "tus"}
-    result = stream_request("?direct_user=true", "POST", {"maxDurationSeconds": 21600, "requireSignedURLs": True, "meta": {"name": filename}})
-    return {"upload_url": result["uploadURL"], "video_id": result["uid"], "upload_protocol": "multipart"}
-
-
 @router.post("/admin/lectures")
 def create_lecture(data: LectureInput, user=Depends(admin_only)):
     validate_catalog_selection(data)
-    video_id = data.video_id
-    duration = data.duration
-    if data.video_provider == "vimeo":
-        video_id, privacy_hash = normalize_vimeo_id(data.video_id)
-        privacy_hash = privacy_hash or data.vimeo_hash
-    else:
-        video = verify_stream_video(data.video_id)
-        duration = duration or (round(video.get("duration")) if video.get("duration") else None)
+    video_id, privacy_hash = normalize_vimeo_id(data.video_id)
+    privacy_hash = privacy_hash or data.vimeo_hash
     now = datetime.utcnow()
-    doc = {**data.model_dump(), "video_id": video_id, "vimeo_hash": privacy_hash if data.video_provider == "vimeo" else "", "duration": duration, "created_at": now, "updated_at": now, "created_by": user.get("user_id")}
+    doc = {**data.model_dump(), "video_id": video_id, "vimeo_hash": privacy_hash or "", "duration": data.duration, "video_provider": "vimeo", "created_at": now, "updated_at": now, "created_by": user.get("user_id")}
     result = lecture_collection.insert_one(doc)
     return {"lecture_id": str(result.inserted_id)}
 
@@ -305,21 +201,9 @@ def update_lecture(lecture_id: str, data: LectureInput, user=Depends(admin_only)
     if not current:
         raise HTTPException(404, "Lecture not found")
     validate_catalog_selection(data)
-    video_id = data.video_id
-    duration = data.duration
-    if data.video_provider == "vimeo":
-        video_id, privacy_hash = normalize_vimeo_id(data.video_id)
-        privacy_hash = privacy_hash or data.vimeo_hash
-    else:
-        video = verify_stream_video(data.video_id)
-        duration = duration or (round(video.get("duration")) if video.get("duration") else None)
-    lecture_collection.update_one({"_id": doc_id}, {"$set": {**data.model_dump(), "video_id": video_id, "vimeo_hash": privacy_hash if data.video_provider == "vimeo" else "", "duration": duration, "updated_at": datetime.utcnow()}})
-    if current.get("video_provider") == "cloudflare_stream" and (current.get("video_id") != video_id or data.video_provider != "cloudflare_stream"):
-        try:
-            stream_request(f"/{current['video_id']}", "DELETE")
-        except HTTPException:
-            # Metadata is already updated; retain the new lecture if old media cleanup fails.
-            pass
+    video_id, privacy_hash = normalize_vimeo_id(data.video_id)
+    privacy_hash = privacy_hash or data.vimeo_hash
+    lecture_collection.update_one({"_id": doc_id}, {"$set": {**data.model_dump(), "video_provider": "vimeo", "video_id": video_id, "vimeo_hash": privacy_hash or "", "duration": data.duration, "updated_at": datetime.utcnow()}})
     return {"message": "Lecture updated"}
 
 
@@ -337,8 +221,6 @@ def delete_lecture(lecture_id: str, user=Depends(admin_only)):
     lecture = lecture_collection.find_one({"_id": doc_id})
     if not lecture:
         raise HTTPException(404, "Lecture not found")
-    if lecture.get("video_provider", "cloudflare_stream") == "cloudflare_stream":
-        stream_request(f"/{lecture['video_id']}", "DELETE")
     lecture_collection.delete_one({"_id": doc_id})
     lecture_progress_collection.delete_many({"lecture_id": str(doc_id)})
     return {"message": "Lecture deleted", "video_id": lecture.get("video_id")}

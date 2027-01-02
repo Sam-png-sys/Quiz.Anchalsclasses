@@ -1,43 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Film, Plus, Search, Trash2, Upload, Users, X } from "lucide-react";
+import { Film, Plus, Search, Trash2, Users, X } from "lucide-react";
 import toast from "react-hot-toast";
 import AdminShell from "../components/AdminShell";
 import { apiRequest } from "../utils/api";
 
-const empty = { title: "", description: "", access_mode: "all_students", allowed_student_ids: [], course_id: "", course_title: "", subject_id: "", subject_name: "", chapter_id: "", chapter_name: "", thumbnail_url: "", video_id: "", video_provider: "vimeo", vimeo_hash: "", duration: "", is_published: true };
-
-function xhrRequest(url, method, headers = {}, body = null, onProgress = null) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest(); xhr.open(method, url); Object.entries(headers).forEach(([key, value]) => xhr.setRequestHeader(key, value));
-    if (onProgress) xhr.upload.onprogress = onProgress;
-    xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve(xhr) : reject(new Error(`Upload request failed (${xhr.status})`));
-    xhr.onerror = () => reject(new Error("Network interruption during upload")); xhr.send(body);
-  });
-}
-
-async function uploadTus(file, url, setProgress) {
-  const chunkSize = 50 * 1024 * 1024; let offset = 0;
-  while (offset < file.size) {
-    const end = Math.min(offset + chunkSize, file.size); let attempt = 0;
-    while (true) {
-      try {
-        await xhrRequest(url, "PATCH", { "Tus-Resumable": "1.0.0", "Upload-Offset": String(offset), "Content-Type": "application/offset+octet-stream" }, file.slice(offset, end), (event) => {
-          if (event.lengthComputable) setProgress(Math.round((offset + event.loaded) / file.size * 100));
-        });
-        offset = end; break;
-      } catch (error) {
-        attempt += 1; if (attempt > 4) throw error;
-        await new Promise((resolve) => setTimeout(resolve, Math.min(attempt * 1500, 6000)));
-        const response = await xhrRequest(url, "HEAD", { "Tus-Resumable": "1.0.0" });
-        const current = Number(response.getResponseHeader("Upload-Offset"));
-        if (!Number.isFinite(current) || current < 0 || current > file.size) throw new Error("Could not resume video upload");
-        offset = current;
-        if (offset >= end) break;
-      }
-    }
-  }
-  setProgress(100);
-}
+const empty = { title: "", description: "", access_mode: "all_students", allowed_student_ids: [], course_id: "", course_title: "", subject_id: "", subject_name: "", chapter_id: "", chapter_name: "", thumbnail_url: "", video_id: "", vimeo_hash: "", duration: "", is_published: true };
 
 export default function LectureManagement() {
   const [items, setItems] = useState([]);
@@ -45,8 +12,6 @@ export default function LectureManagement() {
   const [students, setStudents] = useState([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
-  const [video, setVideo] = useState(null);
-  const [progress, setProgress] = useState(0);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
@@ -59,27 +24,11 @@ export default function LectureManagement() {
   const filtered = useMemo(() => items.filter((x) => `${x.title} ${x.subject_name} ${x.chapter_name}`.toLowerCase().includes(search.toLowerCase())), [items, search]);
   const set = (key, value) => setForm((old) => ({ ...old, [key]: value }));
   const toggleStudent = (id) => set("allowed_student_ids", form.allowed_student_ids.includes(id) ? form.allowed_student_ids.filter((value) => value !== id) : [...form.allowed_student_ids, id]);
-  const reset = () => { setForm(empty); setEditing(null); setVideo(null); };
-
-  const uploadVideo = async (file) => {
-    if (!file) return;
-    if (!file.type.startsWith("video/") || file.size > 30 * 1024 ** 3) { toast.error("Choose a supported video under 30 GB"); return; }
-    setBusy(true); setProgress(0);
-    try {
-      const target = await apiRequest("/admin/lectures/upload", "POST", { filename: file.name, content_type: file.type, file_size: file.size });
-      if (target.upload_protocol === "tus") await uploadTus(file, target.upload_url, setProgress);
-      else {
-        const body = new FormData(); body.append("file", file);
-        await xhrRequest(target.upload_url, "POST", {}, body, (event) => { if (event.lengthComputable) setProgress(Math.round(event.loaded / event.total * 100)); });
-      }
-      set("video_id", target.video_id); setVideo(file); toast.success("Video uploaded to Stream");
-    } catch (error) { toast.error(error.message); }
-    finally { setBusy(false); }
-  };
+  const reset = () => { setForm(empty); setEditing(null); };
 
   const save = async (event) => {
     event.preventDefault();
-    if (!form.video_id.trim()) { toast.error(form.video_provider === "vimeo" ? "Enter a Vimeo video ID" : "Upload a video before saving"); return; }
+    if (!form.video_id.trim()) { toast.error("Enter a Vimeo video ID or URL"); return; }
     if (form.access_mode === "selected_students" && !form.allowed_student_ids.length) { toast.error("Choose at least one student who can watch this lecture"); return; }
     setBusy(true);
     try { const payload = { ...form, duration: form.duration ? Number(form.duration) : null };
@@ -87,7 +36,7 @@ export default function LectureManagement() {
       toast.success(editing ? "Lecture updated" : "Lecture created"); reset(); await refresh();
     } catch (error) { toast.error(error.message); } finally { setBusy(false); }
   };
-  const edit = (item) => { const catalogItem = catalog.find((entry) => entry.id === item.subject_id); setEditing(item._id); setForm({ ...empty, ...item, course_id: item.course_id || catalogItem?.course_id || "", course_title: item.course_title || catalogItem?.course || "", duration: item.duration || "" }); setVideo(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const edit = (item) => { const catalogItem = catalog.find((entry) => entry.id === item.subject_id); setEditing(item._id); setForm({ ...empty, ...item, course_id: item.course_id || catalogItem?.course_id || "", course_title: item.course_title || catalogItem?.course || "", duration: item.duration || "" }); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const publish = async (item) => { try { await apiRequest(`/admin/lectures/${item._id}/publish`, "POST", { is_published: !item.is_published }); await refresh(); } catch (e) { toast.error(e.message); } };
   const remove = async (item) => { if (!window.confirm(`Delete “${item.title}”?`)) return; try { await apiRequest(`/admin/lectures/${item._id}`, "DELETE"); await refresh(); toast.success("Lecture deleted"); } catch (e) { toast.error(e.message); } };
 
@@ -110,11 +59,9 @@ export default function LectureManagement() {
       </section>
       <div className="grid sm:grid-cols-2 gap-3">
         <div className="flex gap-2"><input value={form.thumbnail_url} onChange={(e) => set("thumbnail_url", e.target.value)} placeholder="Thumbnail URL (optional)" className="field flex-1"/><label className="cursor-pointer rounded-xl border border-slate-700 px-3 py-2 text-sm">Image<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; const body = new FormData(); body.append("file", file); try { const token = localStorage.getItem("token"); const response = await fetch(`${import.meta.env.VITE_API_URL || "/api"}/admin/upload-question-image`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body }); const result = await response.json(); if (!response.ok) throw new Error(result.detail || "Image upload failed"); set("thumbnail_url", result.url); } catch (error) { toast.error(error.message); } }}/></label></div>
-        <select value={form.video_provider} onChange={(e) => { set("video_provider", e.target.value); set("video_id", ""); setVideo(null); }} className="field"><option value="vimeo">Vimeo</option><option value="cloudflare_stream">Cloudflare Stream upload</option></select>
-        {form.video_provider === "vimeo" ? <input required value={form.video_id} onChange={(e) => set("video_id", e.target.value)} placeholder="Vimeo video ID or URL" className="field"/> : <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-slate-700 px-4 py-3 text-sm text-slate-300"><Upload size={16}/><span>{video?.name || (form.video_id ? "Video uploaded · select to replace" : "Choose recorded video")}</span><input hidden type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" onChange={(e) => uploadVideo(e.target.files?.[0])}/></label>}
+        <input required value={form.video_id} onChange={(e) => set("video_id", e.target.value)} placeholder="Vimeo video ID or URL" className="field"/>
       </div>
-      {busy && progress > 0 && <div className="h-2 rounded-full bg-slate-800"><div className="h-2 rounded-full bg-indigo-500 transition-all" style={{ width: `${progress}%` }}/></div>}
-      {form.video_id && <p className="text-xs text-emerald-400">{form.video_provider === "vimeo" ? "Vimeo ID / URL" : "Stream video ID"}: {form.video_id}</p>}
+      {form.video_id && <p className="text-xs text-emerald-400">Vimeo ID / URL: {form.video_id}</p>}
       <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={form.is_published} onChange={(e) => set("is_published", e.target.checked)}/> Publish now <span className="text-slate-500">(visible to students who have access to this course)</span></label>
       <button disabled={busy} className="rounded-xl bg-indigo-600 px-5 py-2.5 font-semibold disabled:opacity-50">{busy ? "Working…" : editing ? "Save changes" : "Create lecture"}</button>
     </form>

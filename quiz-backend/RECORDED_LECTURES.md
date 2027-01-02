@@ -1,10 +1,8 @@
 # Recorded lectures
 
-## Cloudflare Stream setup
+## Vimeo videos
 
-Set `VIDEO_PROVIDER=cloudflare_stream`, `CLOUDFLARE_STREAM_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN`, and `CLOUDFLARE_STREAM_CUSTOMER_CODE` in the backend environment. The API token needs Stream read/write permission for the account. The customer code is the Cloudflare Stream playback subdomain code. Keep all values in the backend environment; do not add them to either client app. The `.env.example` values are documentation only.
-
-The admin requests a one-time Cloudflare direct creator upload URL. The browser uploads the video bytes to Cloudflare with XHR progress reporting; the video never passes through FastAPI or MongoDB. A lecture document is created after that upload succeeds. Cloudflare playback tokens are minted on the authenticated lecture detail request and expire after one hour.
+Admins add a Vimeo video ID or URL in Lecture Management. The backend stores its ID, optional unlisted-video privacy hash, and duration. Student lecture detail requests return a Vimeo player embed URL. Vimeo videos must allow embedding for playback in the app.
 
 ## API
 
@@ -14,18 +12,17 @@ All paths below are under the deployed `/api` prefix and require the existing Be
 | --- | --- |
 | `GET /lectures/subjects` | Published subject list and lecture counts |
 | `GET /lectures?subject_id=...` | Published lectures, optionally filtered by subject |
-| `GET /lectures/{lecture_id}` | Published lecture details and one-hour signed playback URLs |
+| `GET /lectures/{lecture_id}` | Published lecture details and Vimeo player embed URL |
 | `GET /lectures/{lecture_id}/progress` | Current student playback position |
 | `POST /lectures/{lecture_id}/progress` | Save `{ "last_position": seconds, "completed": boolean }` |
 | `GET /admin/lecture-catalog` | Existing course subjects and sub-subject chapters |
 | `GET /admin/lectures` | Admin list including drafts |
-| `POST /admin/lectures/upload` | Request direct Stream upload URL using `{ filename, content_type, file_size }` |
-| `POST /admin/lectures` | Create lecture from `LectureInput` after upload |
+| `POST /admin/lectures` | Create a Vimeo lecture from `LectureInput` |
 | `PUT /admin/lectures/{id}` | Replace lecture metadata or video ID |
 | `POST /admin/lectures/{id}/publish` | Set `{ "is_published": boolean }` |
-| `DELETE /admin/lectures/{id}` | Delete Stream video, lecture and playback records |
+| `DELETE /admin/lectures/{id}` | Delete lecture and playback records |
 
-Lecture documents are stored in `lectures` with title, description, existing course subject key/name, chapter key/name, thumbnail URL, Cloudflare Stream video ID/provider, optional duration, publication flag, and created/updated timestamps. Playback documents live in `lecture_progress`, unique by `{ student_id, lecture_id }`, with last position, completion state and update timestamp. Indexes are created at backend startup.
+Lecture documents are stored in `lectures` with title, description, course subject key/name, chapter key/name, thumbnail URL, Vimeo video ID, optional privacy hash and duration, publication flag, and created/updated timestamps. Playback records live in `lecture_progress`, unique by `{ student_id, lecture_id }`.
 
 ## Current catalog convention
 
